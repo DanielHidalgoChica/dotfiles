@@ -1,6 +1,9 @@
 shopt -s expand_aliases
 
-alias uni='cd /home/daniel/Daniel/Universidad/DGIIM/IV/segundo_cuatrimestre'
+alias uni='cd /home/daniel/Daniel/Universidad/DGIIM/V/primer_cuatrimestre'
+
+alias npi='cd /home/daniel/Daniel/Universidad/DGIIM/V/primer_cuatrimestre/NPI/NPI-MV/npi'
+alias vc='cd /home/daniel/Daniel/Universidad/DGIIM/V/primer_cuatrimestre/VC/practicas/practica_2'
 
 # Vainas swapping keys
 alias sc='setxkbmap -option ctrl:swapcaps'

@@ -89,3 +89,9 @@ if command -v rg >/dev/null 2>&1; then
     export FZF_DEFAULT_COMMAND='rg --files'
     export FZF_DEFAULT_OPTS='-m'
 fi
+export PATH="/home/daniel/fvm/bin:$PATH"
+export ANDROID_HOME=$HOME/Android/Sdk
+export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin
+export PATH=$PATH:$ANDROID_HOME/platform-tools
+export PATH="/home/daniel/fvm/versions/stable/bin:$PATH"
+export PATH="/home/daniel/fvm/versions/stable/bin:$PATH"

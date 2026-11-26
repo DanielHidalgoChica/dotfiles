@@ -264,8 +264,6 @@ bindsym $mod+minus scratchpad show
 # pero que puedan abrirse en otros workspaces
 
 exec i3-msg "workspace $ws8; exec firefox;\
-                             workspace $ws10; exec firefox;\
-                             workspace $ws11; exec thunderbird;\
                              workspace $ws1; exec i3-sensible-terminal;"
 
 # Comandos que quiero que se ejecuten siempre al empezar la sesión
@@ -294,3 +292,6 @@ exec_always --no-startup-id sh -c 'ID=$(xinput list --id-only "ELAN071A:00 04F3:
 # Pa intentar arreglar el screen tearing
 exec_always --no-startup-id picom --config ~/.config/picom/picom.conf -b
 
+# AltGr + Esc escribe \ usando la misma tecla que AltGr + apostrofe.
+# Evita que aplicaciones basadas en Chromium lo interpreten como Escape.
+bindcode --release Mod5+9 exec --no-startup-id xdotool key --clearmodifiers ISO_Level3_Shift+apostrophe

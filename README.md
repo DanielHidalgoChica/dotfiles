@@ -60,7 +60,7 @@ Configs with secrets are handled explicitly: only `config/gh/config.yml` is vers
 | Source in repo | Target |
 |--------------|--------|
 | `bashrc`, `bash_profile`, `bash_aliases`, `vimrc`, `vim`, `xprofile`, `gitconfig`, `editorconfig`, `vimrc_minimal` | `~/.<name>` |
-| `config/i3`, `config/picom`, `config/gtk-3.0`, `config/nvim`, `config/rofi` | `~/.config/<name>` |
+| `config/i3`, `config/picom`, `config/gtk-3.0` | `~/.config/<name>` |
 | `config/gh/config.yml` | `~/.config/gh/config.yml` (file only; `hosts.yml` stays local) |
 | `config/restic/exclude.txt` | `~/.config/restic/exclude.txt` |
 
