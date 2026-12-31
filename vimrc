@@ -15,6 +15,9 @@ nnoremap <F7> :make CXXFLAGS="-std=c++11 -Wall -Wextra" %:r<CR>
 noremap j gj
 noremap k gk
 
+"Para que al pulsar O me abra una nueva linea arriba
+nnoremap O :<C-u>call append(line('.')-1, '')<CR>
+
 set autoindent
 
 "Búsqueda en archivos basada en learn vim github

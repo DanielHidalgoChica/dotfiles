@@ -119,8 +119,8 @@ bindsym $mod+a focus parent
 #bindsym $mod+d focus child
 
 #  MONITOR CONFIGURATION
-set $fm eDP
-set $sm HDMI-A-0
+set $sm eDP
+set $fm HDMI-A-0
 
 # WORKSPACE CONFIGURATION
 # Define names for default workspaces for which we configure key bindings later on.
@@ -134,7 +134,7 @@ set $ws6 "6: M"
 set $ws7 "7: M"
 set $ws8 "8: FireFox"
 set $ws9 "9"
-set $ws10 "10: TODO"
+set $ws10 "10: aux"
 set $ws11 "11: COMM"
 set $ws12 "12: MUSIC"
 
@@ -143,14 +143,17 @@ workspace $ws1 output $fm
 workspace $ws2 output $fm
 workspace $ws3 output $fm
 workspace $ws4 output $fm
-workspace $ws5 output $sm
-workspace $ws6 output $sm
-workspace $ws7 output $sm
+workspace $ws5 output $fm
+workspace $ws6 output $fm
+workspace $ws7 output $fm
 workspace $ws8 output $fm
 workspace $ws9 output $fm
-workspace $ws10 output $fm
+workspace $ws10 output $sm
 workspace $ws11 output $fm
 workspace $ws12 output $fm
+
+# Put monitors (fm) as the front and sm (laptop) on the right
+exec_always --no-startup-id xrandr --output $sm --auto --right-of $fm --primary
 
 
 # switch to workspace
@@ -224,15 +227,9 @@ bar {
 # Pa lockear el sistema
 bindsym $mod+shift+x exec i3lock --color 2f343f
 
-# Pulse Audio controls
-#bindsym XF86AudioRaiseVolume exec --no-startup-id "pactl set-sink-volume 0 +5%; pkill -SIGRTMIN+10 i3blocks"
-#bindsym XF86AudioLowerVolume exec --no-startup-id "pactl set-sink-volume 0 -5%; pkill -SIGRTMIN+10 i3blocks"
-#bindsym XF86AudioMute exec --no-startup-id pactl set-sink-mute 0 toggle # mute sound
-
 # Sreen brightness controls
 bindsym XF86MonBrightnessUp exec --no-startup-id brightnessctl set +5%
 bindsym XF86MonBrightnessDown exec --no-startup-id brightnessctl set 5%-
-
 
 # Media player controls
 bindsym XF86AudioPlay exec playerctl play-pause
@@ -248,8 +245,8 @@ bindsym Print exec NOW=$(date +%d-%b-%Y_%H-%M-%S) && maim --format png --select 
 bindsym $mod+Shift+p exec NOW=$(date +%d-%b-%Y_%H-%M-%S) && maim --format png > ~/screenshots/screenshot_$NOW.png && xclip -selection clip -t image/png ~/screenshots/screenshot_$NOW.png
 
 
-for_window [class="^.*"] border pixel 3 # quitar titulos de ventanas
-
+# quitar titulos de ventanas
+for_window [class="^.*"] border pixel 3 
 
 # Miscellaneous
 # toggle wifi
@@ -270,19 +267,18 @@ exec i3-msg "workspace $ws8; exec firefox;\
 # (exec_always) si quiero que se ponga siempre que refresco
 
 # Fondo de pantalla
-exec_always feh --bg-scale ~/Daniel/Personal/black.jpeg
+exec_always --no-startup-id feh --bg-scale ~/Daniel/Personal/black.jpeg
 
 # Audio
-exec pulseaudio --start
+exec_always --no-startup-id systemctl --user start pulseaudio.service
 
 # Tapping en el touchpad
-exec_always xinput set-prop "ELAN071A:00 04F3:30FD Touchpad" "libinput Tapping Enabled" 1
+exec_always --no-startup-id xinput set-prop "ELAN071A:00 04F3:30FD Touchpad" "libinput Tapping Enabled" 1
 
 # Natural scrolling
 
 # Pal mouse-wheel no natural
 exec_always --no-startup-id sh -c 'ID=$(xinput list --id-only "YICHIP Wireless Device Mouse"); if [ ! -z "$ID" ]; then xinput set-prop "$ID" "libinput Natural Scrolling Enabled" 0; fi'
-
 
 
 # Pal touchpad sí natural
@@ -295,3 +291,5 @@ exec_always --no-startup-id picom --config ~/.config/picom/picom.conf -b
 # AltGr + Esc escribe \ usando la misma tecla que AltGr + apostrofe.
 # Evita que aplicaciones basadas en Chromium lo interpreten como Escape.
 bindcode --release Mod5+9 exec --no-startup-id xdotool key --clearmodifiers ISO_Level3_Shift+apostrophe
+
+
