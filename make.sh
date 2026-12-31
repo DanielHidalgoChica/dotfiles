@@ -137,4 +137,7 @@ for rel in $config_single_files; do
     ensure_config_file_symlink "$rel"
 done
 
+mkdir -p "$HOME/.local/bin"
+ensure_symlink "$dir/scripts/audioctl" "$HOME/.local/bin/audioctl"
+
 echo "Proceso completado."

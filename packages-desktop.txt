@@ -10,6 +10,12 @@ dex
 network-manager
 network-manager-gnome
 pulseaudio
+pulseaudio-utils
+pulseaudio-module-bluetooth
+bluez
+python3
+libnotify-bin
+procps
 pavucontrol
 gnome-terminal
 xss-lock

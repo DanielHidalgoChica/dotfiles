@@ -1,0 +1,370 @@
+#!/usr/bin/env python3
+"""Manage Bluetooth headset profiles through pactl without overriding routing."""
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+from contextlib import contextmanager, suppress
+
+ADDRESS = re.compile(r"(?:[0-9a-f]{2}[:_]){5}[0-9a-f]{2}", re.I)
+CHANGES = ("media", "call", "toggle", "recover")
+
+
+class AudioError(Exception):
+    pass
+
+
+def run(*args, timeout=4):
+    try:
+        proc = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise AudioError(f"{args[0]} timed out")
+    except OSError as exc:
+        raise AudioError(str(exc))
+    if proc.returncode:
+        reason = proc.stderr.strip() or proc.stdout.strip() or "command failed"
+        raise AudioError(f"{args[0]}: {reason}")
+    return proc.stdout.strip()
+
+
+def query(*args):
+    try:
+        return json.loads(run("pactl", "--format=json", *args))
+    except ValueError:
+        raise AudioError("Expected JSON from pactl. Check pulseaudio-utils.")
+
+
+def address(item):
+    props = item.get("properties", {})
+    for key in ("api.bluez5.address", "device.string", "bluez.path", "api.bluez5.path"):
+        match = ADDRESS.search(str(props.get(key, "")))
+        if match:
+            return match.group().replace("_", ":").upper()
+    match = ADDRESS.search(item["name"])
+    return match.group().replace("_", ":").upper() if match else None
+
+
+def mode(name):
+    key = name.replace("_", "-")
+    if key.startswith("a2dp-sink"):
+        return "media"
+    if key.startswith(("headset-head-unit", "handsfree-head-unit", "hfp-hf", "hsp-hs")):
+        return "call"
+    return "other"
+
+
+def cards():
+    result = []
+    for item in query("list", "cards"):
+        props = item["properties"]
+        if not (item["name"].startswith("bluez_card.") or props.get("device.bus") == "bluetooth"):
+            continue
+        profiles = item["profiles"]
+        if not any(mode(p) != "other" for p in profiles):
+            continue
+        result.append(
+            dict(
+                name=item["name"],
+                address=address(item),
+                label=props.get("device.description", item["name"]),
+                profile=item["active_profile"],
+                profiles=profiles,
+                battery=props.get("bluetooth.battery"),
+                codec=props.get("bluetooth.codec") or props.get("api.bluez5.codec"),
+            )
+        )
+    return result
+
+
+def endpoint(item):
+    return dict(
+        name=item["name"],
+        address=address(item),
+        label=item["description"],
+        format=item["sample_specification"],
+    )
+
+
+def snapshot():
+    info = query("info")
+    state = dict(server=info["server_name"] + " " + info["server_version"], devices=cards())
+    for key in ("sink", "source"):
+        items = [
+            endpoint(x) for x in query("list", key + "s") if not x["name"].endswith(".monitor")
+        ]
+        state[key + "s"] = items
+        state[key] = next(
+            (x for x in items if x["name"] == info.get("default_" + key + "_name")), None
+        )
+    return state
+
+
+def selected(state, selector=None):
+    devices = state["devices"]
+    if selector:
+
+        def fields(d):
+            return [x.casefold() for x in (d["name"], d["label"], d["address"]) if x]
+
+        key = selector.casefold()
+        devices = [d for d in devices if key in fields(d)] or [
+            d for d in devices if any(key in x for x in fields(d))
+        ]
+    elif state["sink"] and state["sink"]["address"]:
+        devices = [d for d in devices if d["address"] == state["sink"]["address"]] or devices
+    if not devices:
+        raise AudioError("No matching Bluetooth audio device. Check audioctl devices.")
+    if len(devices) != 1:
+        raise AudioError("Choose --device: " + ", ".join(d["name"] for d in devices))
+    return devices[0]
+
+
+def available(profile):
+    return profile.get("available") not in (False, "no", "false")
+
+
+def target(device, action):
+    current = device["profile"]
+    if action == "toggle":
+        action = "call" if mode(current) == "media" else "media"
+    if mode(current) == action:
+        return current
+    options = {k: v for k, v in device["profiles"].items() if mode(k) == action}
+    if not options:
+        raise AudioError(f"{device['label']} does not expose a {action} profile")
+    choices = [p for p in options if available(options[p])]
+    if not choices:
+        raise AudioError(f"{action} unavailable. Check audioctl doctor or try audioctl recover.")
+    return max(choices, key=lambda p: options[p].get("priority", 0))
+
+
+def wait_for(probe, message, seconds=6):
+    deadline = time.monotonic() + seconds
+    while True:
+        result = probe()
+        if result:
+            return result
+        if time.monotonic() >= deadline:
+            raise AudioError(message)
+        time.sleep(0.2)
+
+
+def find_device(devices, original):
+    return next(
+        (
+            d
+            for d in devices
+            if d["name"] == original["name"]
+            or (original["address"] and d["address"] == original["address"])
+        ),
+        None,
+    )
+
+
+def switch(device, action):
+    profile = target(device, action)
+    previous = device["profile"]
+    if profile == previous:
+        return device
+
+    def ready():
+        state = snapshot()
+        current = find_device(state["devices"], device)
+        if not current or current["profile"] != profile:
+            return None
+        if current["address"]:
+            for key in ("sinks", "sources"):
+                if current["profiles"][profile].get(key) and not any(
+                    x["address"] == current["address"] for x in state[key]
+                ):
+                    return None
+        return current
+
+    try:
+        run("pactl", "set-card-profile", device["name"], profile)
+        return wait_for(ready, f"Timed out waiting for {profile} endpoints")
+    except AudioError as error:
+        current = find_device(cards(), device)
+        if (
+            current
+            and current["profile"] != previous
+            and previous in current["profiles"]
+            and available(current["profiles"][previous])
+        ):
+            run("pactl", "set-card-profile", current["name"], previous)
+            raise AudioError(f"{error}. Requested rollback to {previous}.") from error
+        raise
+
+
+def recover(device, force):
+    mac = device["address"]
+    if not mac or not any(mode(p) == "media" for p in device["profiles"]):
+        raise AudioError("Recovery requires a Bluetooth address and A2DP support")
+    if not force and any(not x.get("corked", False) for x in query("list", "source-outputs")):
+        raise AudioError("Capture active. Stop it first or use recover --force to interrupt.")
+    run("bluetoothctl", "disconnect", mac, timeout=15)
+    try:
+        wait_for(lambda: not find_device(cards(), device), "Card did not disappear")
+    finally:
+        run("bluetoothctl", "connect", mac, timeout=25)
+
+    def media_ready():
+        current = find_device(cards(), device)
+        if current and any(
+            mode(p) == "media" and available(v) for p, v in current["profiles"].items()
+        ):
+            return current
+
+    return switch(wait_for(media_ready, "A2DP still unavailable after reconnect", 15), "media")
+
+
+@contextmanager
+def lock():
+    base = Path(os.environ.get("XDG_RUNTIME_DIR") or Path.home() / ".cache")
+    base.mkdir(exist_ok=True)
+    with (base / "audioctl.lock").open("a") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise AudioError("Another profile change is in progress")
+        yield
+
+
+def doctor(state):
+    warnings = []
+    if not state["server"].lower().startswith("pulseaudio (on pipewire"):
+        modules = {m["name"] for m in query("list", "modules")}
+        for name in ("module-bluetooth-discover", "module-bluetooth-policy"):
+            if name not in modules:
+                warnings.append(name + " not loaded")
+    try:
+        if "Powered: yes" not in run("bluetoothctl", "show"):
+            warnings.append("Check Bluetooth controller power")
+    except AudioError as error:
+        warnings.append(str(error))
+    if not state["devices"]:
+        warnings.append("No Bluetooth headset or speaker detected")
+    for d in state["devices"]:
+        for kind in ("media", "call"):
+            options = [v for k, v in d["profiles"].items() if mode(k) == kind]
+            if options and not any(map(available, options)):
+                warnings.append(f"{d['label']}: {kind} unavailable")
+    for key in ("sink", "source"):
+        if not state[key]:
+            warnings.append("No default " + key)
+    return warnings
+
+
+def summary(d):
+    details = [d["label"], d["profile"], d["codec"], d["battery"]]
+    return " · ".join(str(x) for x in details if x)
+
+
+def display(state, action):
+    if action != "devices":
+        print(state["server"])
+        for key in ("sink", "source"):
+            item = state[key]
+            print(key.capitalize(), f"{item['label']} ({item['format']})" if item else "—")
+    if not state["devices"]:
+        print("No Bluetooth audio devices")
+    for d in state["devices"]:
+        print(summary(d))
+        print(" ", d["name"], d["address"] or "")
+        print(
+            " ",
+            ", ".join(
+                p + ("" if available(v) else " (unavailable)")
+                for p, v in d["profiles"].items()
+                if mode(p) != "other"
+            ),
+        )
+    if action == "doctor":
+        print(*(state["warnings"] or ["Checks passed"]), sep="\n")
+
+
+def block():
+    # Report the actual output, not an idle connected headset.
+    name = run("pactl", "get-default-sink")
+    if not name.startswith("bluez"):
+        return ""
+    device = next(
+        (d for d in cards() if d["address"] and d["address"] == address({"name": name})), None
+    )
+    if not device:
+        return "BT"
+    p = device["profile"]
+    if mode(p) == "media":
+        return "A2DP"
+    if mode(p) == "call":
+        return "HSP" if "hsp" in p or p == "headset_head_unit" else "HFP"
+    return "BT"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "action",
+        nargs="?",
+        default="status",
+        choices=("status", "devices", "doctor", "block", *CHANGES),
+        help="media = A2DP, call = HFP/HSP, recover = disconnect and reconnect for A2DP",
+    )
+    parser.add_argument("--device", help="card name, Bluetooth address or unique name fragment")
+    parser.add_argument("--json", action="store_true", help="print machine-readable state")
+    parser.add_argument(
+        "--notify", action="store_true", help="notify after profile changes and errors"
+    )
+    parser.add_argument("--force", action="store_true", help="allow recovery during capture")
+    args = parser.parse_args()
+    if args.force and args.action != "recover":
+        parser.error("--force requires recover")
+    message = None
+    try:
+        if args.action == "block":
+            print(block())
+            return 0
+        if args.action in CHANGES:
+            with lock():
+                device = selected(snapshot(), args.device)
+                if args.action == "recover":
+                    result = recover(device, args.force)
+                else:
+                    result = switch(device, args.action)
+                message = summary(result)
+                state = snapshot()
+                state["changed_device"] = result["name"]
+        else:
+            state = snapshot()
+            if args.device:
+                state["devices"] = [selected(state, args.device)]
+            if args.action == "doctor":
+                state["warnings"] = doctor(state)
+        if args.json:
+            print(json.dumps(state, ensure_ascii=False))
+        else:
+            display(state, args.action)
+        return 0
+    except (AudioError, OSError) as exc:
+        message = str(exc)
+        if args.action == "block":
+            print("BT?")
+            return 0
+        print(json.dumps({"error": message}) if args.json else message, file=sys.stderr)
+        return 1
+    finally:
+        if args.action in CHANGES:
+            with suppress(AudioError):
+                run("pkill", "-RTMIN+10", "-u", str(os.getuid()), "-x", "i3blocks")
+        if args.notify and message:
+            with suppress(AudioError):
+                run("notify-send", "-t", "3000", "--", "audioctl", message)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

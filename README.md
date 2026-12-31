@@ -40,6 +40,7 @@ Configs with secrets are handled explicitly: only `config/gh/config.yml` is vers
 ├── install.sh, make.sh
 ├── packages-base.txt, packages-desktop.txt, packages-dev.txt
 ├── scripts/
+│   ├── audioctl
 │   ├── install-neovim-vscode.sh
 │   ├── restic-backup.sh
 │   └── configure-timeshift.sh
@@ -63,6 +64,7 @@ Configs with secrets are handled explicitly: only `config/gh/config.yml` is vers
 | `config/i3`, `config/picom`, `config/gtk-3.0` | `~/.config/<name>` |
 | `config/gh/config.yml` | `~/.config/gh/config.yml` (file only; `hosts.yml` stays local) |
 | `config/restic/exclude.txt` | `~/.config/restic/exclude.txt` |
+| `scripts/audioctl` | `~/.local/bin/audioctl` |
 
 ## Installation
 
@@ -112,6 +114,34 @@ To add a new XDG config directory:
 1. Copy it to `~/dotfiles/config/<name>/`
 2. Add `<name>` to `config_files` in `make.sh`
 3. Add apt packages to the appropriate `packages-*.txt` if needed
+
+### Bluetooth audio profiles
+
+Run `./make.sh` to link `audioctl` into `~/.local/bin`. Reload i3 to activate
+**Mod+Shift+A**. Click the profile next to the volume to toggle it. The volume
+block keeps its existing controls. The profile is hidden for local output and
+refreshes after changes or within ten seconds for external events.
+
+| Command | Effect |
+|---|---|
+| `audioctl` or `audioctl status --json` | Show the server, default routes and connected Bluetooth audio cards |
+| `audioctl devices` | List headset/speaker profiles and availability |
+| `audioctl media` | Request A2DP stereo playback |
+| `audioctl call` | Request HFP/HSP with the headset microphone |
+| `audioctl toggle --notify` | Switch modes and send a desktop notification |
+| `audioctl doctor` | Check routing, profiles, controller power and PulseAudio modules |
+| `audioctl recover` | Disconnect and reconnect the selected device, then request A2DP |
+
+The default Bluetooth output takes precedence, then the only compatible card.
+Use `--device` with a card name, MAC or unique label fragment to resolve ambiguity.
+A profile change can briefly interrupt playback. PulseAudio chooses the actual
+routes. Check `audioctl status` if an app has pinned a different input or output.
+Recovery interrupts playback and refuses active capture unless you pass
+`--force`. It requires a detected card. Reconnect absent devices with Blueman first.
+
+Requires Python 3, JSON-capable pactl, a Bluetooth audio backend and bluetoothctl.
+Notifications use notify-send. Test without hardware from the repo root with
+`python3 -B -m unittest discover -s tests`.
 
 ## Package layers
 
